@@ -44,7 +44,7 @@ namespace CobblemonStorageTriage
             var mon = new CobblemonInstance
             {
                 Box = isPartyExport ? 0 : (index / 30) + 1,
-                Slot = isPartyExport ? index : (index % 30),
+                Slot = isPartyExport ? index : (index % 30) + 1,
                 IsParty = isPartyExport
             };
 
@@ -80,6 +80,10 @@ namespace CobblemonStorageTriage
                     if (lvlMatch.Success && int.TryParse(lvlMatch.Groups[1].Value, out int lvl))
                         mon.Level = lvl;
                 }
+                else if (line.StartsWith("Gender:"))
+                {
+                    mon.Gender = line["Gender:".Length..].Trim().ToLowerInvariant();
+                }
                 else if (line.StartsWith("Shiny:"))
                 {
                     mon.Shiny = line["Shiny:".Length..].Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
@@ -87,6 +91,58 @@ namespace CobblemonStorageTriage
                 else if (line.StartsWith("Alpha:"))
                 {
                     mon.IsAlpha = line["Alpha:".Length..].Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                }
+                else if (line.StartsWith("Skin:"))
+                {
+                    mon.HasSkin = line["Skin:".Length..].Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                }
+                else if (line.StartsWith("Skin type:")) 
+                { 
+                    mon.SkinType = line["Skin type:".Length..].Trim().ToLowerInvariant();
+                }
+                else if (line.StartsWith("Unbreedable:"))
+                {
+                    mon.IsUnbreedable = line["Unbreedable:".Length..].Trim().Equals("Yes", StringComparison.OrdinalIgnoreCase);
+                }
+                else if (line.StartsWith("Fertility status:"))
+                {
+                    mon.FertilityStatus = line["Fertility status:".Length..].Trim().ToLowerInvariant();
+                }
+                else if (line.StartsWith("Size:"))
+                {
+                    mon.Size = line["Size:".Length..].Trim().ToLowerInvariant();
+                    mon.SizeUnit = mon.Size.Substring(0, 3).Trim();
+                    if (mon.SizeUnit.Contains("("))
+                    {
+                        string fixFormat = mon.SizeUnit;
+                        fixFormat = fixFormat.Replace("(","");
+                        fixFormat = fixFormat.Trim();
+                        mon.SizeUnit = fixFormat;
+                    }
+                    mon.SizeModifierList = new List<string>();
+                    //Sample Size variable data:
+                    // M (Effective Scale: 1.00x, Scale Modifier: 1.00x, Base Scale: 0.90x)
+                    // XL (Effective Scale: 2.00x, Scale Modifier: 2.00x, Base Scale: 1.00x)
+                    int firstParenthesisIndex = mon.Size.IndexOf('(');
+                    string modifiers = mon.Size.Substring(firstParenthesisIndex+1);
+                    modifiers = modifiers[..^1]; //removes the last parenthesis.
+                    mon.SizeModifierList = modifiers.Split(',').ToList();
+                    mon.SizeModifiers = modifiers;
+                    for (int i = 0; i < mon.SizeModifierList.Count; i++)
+                    {
+                        if (i > 0)
+                        {
+                            mon.SizeModifierList[i] = mon.SizeModifierList[i].Substring(1);
+                        }                        
+                    }
+                }
+                else if (line.StartsWith("Tera Type:"))
+                {
+                    mon.TeraType = line["Tera Type:".Length..].Trim().ToLowerInvariant();
+                }
+                else if (line.StartsWith("Hidden Power Type:"))
+                {
+                    mon.HiddenPowerType = line["Hidden Power Type:".Length..].Trim().ToLowerInvariant();
                 }
                 else if (line.StartsWith("Ability:"))
                 {
@@ -98,6 +154,10 @@ namespace CobblemonStorageTriage
                         rawAbility = rawAbility.Replace("[Hidden Ability]", "", StringComparison.OrdinalIgnoreCase).Trim();
                     }
                     mon.Ability = rawAbility;
+                }
+                else if (line.StartsWith("Possible Species Abilities:"))
+                {
+                    mon.PossibleSpeciesAbilities = line["Possible Species Abilities:".Length..].Trim().ToLowerInvariant();
                 }
                 else if (line.StartsWith("Nature:"))
                 {
@@ -117,11 +177,32 @@ namespace CobblemonStorageTriage
                 else if (line.StartsWith("Dynamax Level:"))
                 {
                     // Format: "Dynamax Level: 0/10 | Gigantamax Factor: Yes"
+                    string DynamaxInfo = line["Dynamax Level:".Length..];
+                    int firstPipeIndex = DynamaxInfo.IndexOf("|");
+                    DynamaxInfo = DynamaxInfo.Substring(0, firstPipeIndex - 1).Trim().ToLowerInvariant();
+                    mon.DynamaxFactor = DynamaxInfo;
+                    mon.HasDynamaxFactor = !(DynamaxInfo.Contains("0/10", StringComparison.OrdinalIgnoreCase));
                     mon.HasGigantamaxFactor = line.Contains("Gigantamax Factor: Yes", StringComparison.OrdinalIgnoreCase);
+                }
+                else if (line.StartsWith("Held Item:"))
+                {
+                    string item = line["Held Item:".Length..];
+                    int firstParenthesisIndex = item.IndexOf('(');
+                    item = item.Substring(0, firstParenthesisIndex - 1).Trim().ToLowerInvariant();
+                    mon.HeldItem = item;
+                    mon.HasHeldItem = !(item.Equals("None", StringComparison.OrdinalIgnoreCase));
                 }
                 else if (line.StartsWith("Caught Ball:"))
                 {
                     mon.CaughtBall = line["Caught Ball:".Length..].Trim();
+                }
+                else if (line.StartsWith("Original Trainer:"))
+                {
+                    mon.OriginalTrainer = line["Original Trainer:".Length..].Trim();
+                }
+                else if (line.StartsWith("Tradeable:"))
+                {
+                    mon.IsTradeable = line.Contains("Tradeable: Yes", StringComparison.OrdinalIgnoreCase);
                 }
                 else if (line.StartsWith("Earned Marks:"))
                 {
@@ -129,6 +210,8 @@ namespace CobblemonStorageTriage
                 }
                 else if (line.StartsWith("EVs:"))
                 {
+                    mon.trueEvs = line["EVs:".Length..];
+
                     // Format: "EVs: 248 HP / 16 Atk / 246 Def / 0 SpA / 0 SpD / 0 Spe (Total: 510/510)"
                     var evMatch = Regex.Match(line, @"\(Total:\s*(\d+)/");
                     if (evMatch.Success && int.TryParse(evMatch.Groups[1].Value, out int totalEvs))
@@ -140,13 +223,44 @@ namespace CobblemonStorageTriage
                 }
                 else if (line.StartsWith("Base IVs:"))
                 {
+                    mon.trueIvs = line["IVs:".Length..];
                     mon.BaseIvs = ParseStatSpread(line["Base IVs:".Length..]);
                 }
                 else if (line.StartsWith("Aspects:"))
                 {
-                    mon.HasSkin = line.Contains("skin", StringComparison.OrdinalIgnoreCase);
+                    mon.Aspects = line;
+                }
+
+                //Implement
+                //IsInPasture
+
+            }
+
+            resolveFertileStatus(mon);
+
+            return mon;
+        }
+
+        private static CobblemonInstance resolveFertileStatus(CobblemonInstance mon)
+        {
+
+            if (mon.HasSkin)
+            {
+                if (mon.Species.Equals("blastoise") && mon.SkinType.Equals("skin-digitalexpedition"))
+                {
+                    if (mon.TotalIvSum == 186)
+                    {
+                        mon.IsUnbreedable = false;
+                        mon.FertilityStatus = "Breedable";
+                    }
+                }
+                else
+                {
+                    mon.IsUnbreedable = true;
+                    mon.FertilityStatus = "Unbreedable";
                 }
             }
+
 
             return mon;
         }

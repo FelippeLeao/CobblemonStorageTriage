@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace CobblemonStorageTriage
@@ -12,22 +13,43 @@ namespace CobblemonStorageTriage
         public int Slot { get; set; }
         public string Uuid { get; set; } = string.Empty;
         public string Species { get; set; } = "unknown";
+        public string Gender { get; set; } = string.Empty;
+        public string Size { get; set; } = string.Empty;
+        public string SizeUnit { get; set; } = string.Empty;
+        public List<string> SizeModifierList { get; set; } = new();
+        public string SizeModifiers { get; set; } = string.Empty;
+        public string TeraType { get; set; } = string.Empty;
+        public string HiddenPowerType { get; set; } = string.Empty;
         public string Form { get; set; } = "Normal";
         public int Level { get; set; } = 1;
         public string Nature { get; set; } = string.Empty;
         public string OriginalNature { get; set; } = string.Empty;
         public string Ability { get; set; } = string.Empty;
         public bool HasHiddenAbility { get; set; }
+        public string PossibleSpeciesAbilities { get; set; } = string.Empty;
         public bool Shiny { get; set; }
-        public bool HasSkin { get; set; }
         public bool IsAlpha { get; set; }
+        public bool HasSkin { get; set; }
+        public string SkinType { get; set; } = string.Empty;
+        public bool IsUnbreedable { get; set; }
+        public string FertilityStatus { get; set; } = string.Empty;
+        public bool HasHeldItem { get; set; }
+        public string HeldItem { get; set; } = string.Empty;
+        public bool HasDynamaxFactor { get; set; }
+        public string DynamaxFactor { get; set; } = string.Empty;
         public bool HasGigantamaxFactor { get; set; }
+        public string OriginalTrainer { get; set; } = string.Empty;
+        public bool IsTradeable { get; set; }
         public Dictionary<string, int> BaseIvs { get; set; } = new();
         public Dictionary<string, int> EffectiveIvs { get; set; } = new();
-        public int TotalMaxIVs { get; set; }
+        //public string PokemonSpeciesPossibleRoles { get; set; }
         public int TotalEvs { get; set; }
-        public string CaughtBall { get; set; } = "poke_ball";
+        public string CaughtBall { get; set; } = "Unknown Ball...";
         public string EarnedMarks { get; set; } = "None";
+
+        public string trueIvs { get; set; } = string.Empty;
+        public string trueEvs { get; set; } = string.Empty;
+        public string Aspects { get; set; } = string.Empty;
         public bool IsParty { get; set; }
         public bool IsInPasture { get; set; }
 
@@ -121,37 +143,21 @@ namespace CobblemonStorageTriage
             var keepList = new List<CobblemonInstance>();
             var reviewList = new List<CobblemonInstance>();
             var releaseList = new List<CobblemonInstance>();
+            var tradeSellList = new List<CobblemonInstance>();
 
             var speciesPool = new Dictionary<string, List<CobblemonInstance>>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var mon in pokemonList)
             {
-                // Rule 1: Active Party or Pasture protection
-                if (mon.IsParty)
-                {
-                    mon.Verdict = "KEEP";
-                    mon.Reason = "Active Party Member";
-                    keepList.Add(mon);
-                    continue;
-                }
+                // Rule 1: Pasture protection
+
                 if (mon.IsInPasture)
                 {
-                    mon.Verdict = "KEEP";
+                    mon.Verdict = "REVIEW";
                     mon.Reason = "Active Pasture Worker/Breeder";
                     keepList.Add(mon);
                     continue;
                 }
-
-                // Rule 2: Rare Variants (Shiny, Alpha, Gigantamax, Legendaries, Marked)
-
-                //Disabled Shiny as "rare" because it is easy to get those.
-                //if (mon.Shiny)
-                //{
-                //    mon.Verdict = "KEEP";
-                //    mon.Reason = "Shiny Pokémon";
-                //    keepList.Add(mon);
-                //    continue;
-                //}
 
                 // Verify if it has special skins assigned to it.
                 if (mon.HasSkin)
@@ -162,31 +168,21 @@ namespace CobblemonStorageTriage
                     continue;
                 }
 
-                if (mon.IsAlpha)
+                // Top Tier Base IVs (5IV / 6IV)
+                if (mon.PerfectIvCount >= 5)
                 {
                     mon.Verdict = "KEEP";
-                    mon.Reason = "Alpha Specimen";
+                    mon.Reason = $"High Stat Anchor ({mon.PerfectIvCount}x31 Base IV)";
                     keepList.Add(mon);
                     continue;
                 }
-                if (mon.HasGigantamaxFactor)
+
+                // Specialized 0-IV rolls (Trick Room or Anti-Foul Play)
+                var ivs = mon.BaseIvs.Count > 0 ? mon.BaseIvs : mon.EffectiveIvs;
+                if ((ivs.GetValueOrDefault("speed") == 0 || ivs.GetValueOrDefault("attack") == 0) && mon.PerfectIvCount >= 3)
                 {
                     mon.Verdict = "KEEP";
-                    mon.Reason = "Gigantamax Factor";
-                    keepList.Add(mon);
-                    continue;
-                }
-                if (!string.IsNullOrWhiteSpace(mon.EarnedMarks) && !mon.EarnedMarks.Equals("None", StringComparison.OrdinalIgnoreCase))
-                {
-                    mon.Verdict = "KEEP";
-                    mon.Reason = $"Earned Mark ({mon.EarnedMarks})";
-                    keepList.Add(mon);
-                    continue;
-                }
-                if (IsProtectedSpecies(mon.Species))
-                {
-                    mon.Verdict = "KEEP";
-                    mon.Reason = "Legendary/Mythical/Paradox";
+                    mon.Reason = $"Specialized IV Set (0 Speed/Atk + {mon.PerfectIvCount}x31)";
                     keepList.Add(mon);
                     continue;
                 }
@@ -196,6 +192,36 @@ namespace CobblemonStorageTriage
                 {
                     mon.Verdict = "KEEP";
                     mon.Reason = $"EV Trained ({mon.TotalEvs}/510 EVs)";
+                    keepList.Add(mon);
+                    continue;
+                }
+
+
+                // Verify if it is a Legendary/Mythical/Paradox
+                if (IsProtectedSpecies(mon.Species))
+                {
+                    mon.Verdict = "KEEP";
+                    mon.Reason = "Legendary/Mythical/Paradox";
+                    keepList.Add(mon);
+                    continue;
+                }
+
+                if (mon.HasGigantamaxFactor)
+                {
+                    mon.Verdict = "KEEP";
+                    mon.Reason = "Gigantamax Factor";
+                    keepList.Add(mon);
+                    continue;
+                }
+
+                // Rare Variants
+
+                //Disabled Shiny as "rare" because it is easy to get those in Pokemania.
+                //Instead, verify if it is a shiny and F3+ Ivs.
+                if (mon.Shiny && mon.PerfectIvCount >= 3)
+                {
+                    mon.Verdict = "KEEP";
+                    mon.Reason = $"Shiny F{mon.PerfectIvCount} Pokémon";
                     keepList.Add(mon);
                     continue;
                 }
@@ -212,36 +238,40 @@ namespace CobblemonStorageTriage
                 // Rule 5: Breeding Ditto (checks OriginalNature since Mints don't pass via Everstone)
                 if (mon.Species.Equals("ditto", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (mon.PerfectIvCount >= 4 || mon.HasBeneficialOriginalNature)
+                    // Specialized 0-IV rolls (Trick Room or Anti-Foul Play)
+                    var ivsList = mon.BaseIvs.Count > 0 ? mon.BaseIvs : mon.EffectiveIvs;
+                    if (mon.PerfectIvCount >= 1 || ivsList.GetValueOrDefault("speed") == 0 || ivsList.GetValueOrDefault("attack") == 0)
                     {
+                        string zeroIvRollsString = "";
+                        if (ivsList.GetValueOrDefault("speed") == 0 || ivsList.GetValueOrDefault("attack") == 0)
+                        {
+                            zeroIvRollsString += " with 1 or more specialized 0IV rolls.";
+                        }
                         mon.Verdict = "KEEP";
-                        mon.Reason = $"Breeder Ditto ({mon.PerfectIvCount}IV, Orig: {mon.OriginalNature})";
+                        mon.Reason = $"Breeder Ditto (F{mon.PerfectIvCount}{zeroIvRollsString})";
                         keepList.Add(mon);
                     }
                     else
                     {
                         mon.Verdict = "RELEASE";
-                        mon.Reason = "Subpar Ditto";
+                        mon.Reason = "Bad Ditto";
                         releaseList.Add(mon);
                     }
                     continue;
                 }
 
-                // Rule 6: Top Tier Base IVs (5IV / 6IV)
-                if (mon.PerfectIvCount >= 5)
+                if (mon.IsAlpha)
                 {
-                    mon.Verdict = "KEEP";
-                    mon.Reason = $"High Stat Anchor ({mon.PerfectIvCount}x31 Base IV)";
+                    mon.Verdict = "REVIEW";
+                    mon.Reason = "Alpha Specimen";
                     keepList.Add(mon);
                     continue;
                 }
 
-                // Rule 7: Specialized 0-IV rolls (Trick Room or Anti-Foul Play)
-                var ivs = mon.BaseIvs.Count > 0 ? mon.BaseIvs : mon.EffectiveIvs;
-                if ((ivs.GetValueOrDefault("speed") == 0 || ivs.GetValueOrDefault("attack") == 0) && mon.PerfectIvCount >= 3)
+                if (!string.IsNullOrWhiteSpace(mon.EarnedMarks) && !mon.EarnedMarks.Equals("None", StringComparison.OrdinalIgnoreCase))
                 {
-                    mon.Verdict = "KEEP";
-                    mon.Reason = $"Specialized IV Set (0 Speed/Atk + {mon.PerfectIvCount}x31)";
+                    mon.Verdict = "REVIEW";
+                    mon.Reason = $"Earned Mark ({mon.EarnedMarks})";
                     keepList.Add(mon);
                     continue;
                 }
@@ -277,7 +307,7 @@ namespace CobblemonStorageTriage
 
                 foreach (var candidate in surplus)
                 {
-                    if (candidate.PerfectIvCount >= 3 && candidate.HasBeneficialOriginalNature)
+                    if (candidate.PerfectIvCount >= 3 && !(candidate.IsUnbreedable))
                     {
                         candidate.Verdict = "REVIEW";
                         candidate.Reason = $"Viable Breeder ({candidate.PerfectIvCount}IV, Orig: {candidate.OriginalNature})";
@@ -300,7 +330,7 @@ namespace CobblemonStorageTriage
             var sb = new StringBuilder();
 
             // Header row
-            sb.AppendLine("Box,Slot,UUID,Species,Form,Level,Active_Nature,Original_Nature,Ability,Hidden_Ability,Shiny,Alpha,Gigantamax,31_IV_Count,Total_IV_Sum,Total_EVs,Ball,Earned_Marks,Verdict,Reason");
+            sb.AppendLine("Box,Slot,UUID,Species,Form,Level,Gender,IsUnbreedable,FertilityStatus,Ability,HasHiddenAbility,IsShiny,IsAlpha,Size,SizeUnit,SizeModifiers,TeraType,HiddenPowerType,HasDynamaxFactor,DynamaxFactor,HasGigantamaxFactor,HasHiddenAbility,PossibleSpeciesAbilities,HasSkin,SkinType,HasHeldItem,HeldItem,IsInPasture,PerfectIvCount,BaseIvs,IvTotal,BaseEvs,EvTotal,CaughtBall,EarnedMarks,OriginalTrainer,Aspects,IsTradeable,Verdict,Reason");
 
             string Capitalize(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s[1..];
 
@@ -317,7 +347,7 @@ namespace CobblemonStorageTriage
             foreach (var r in records)
             {
                 string boxStr = r.IsParty ? "Party" : r.Box.ToString();
-                string origNature = string.IsNullOrEmpty(r.OriginalNature) ? r.Nature : r.OriginalNature;
+                //string origNature = string.IsNullOrEmpty(r.OriginalNature) ? r.Nature : r.OriginalNature;
 
                 sb.AppendLine(string.Join(",",
                     boxStr,
@@ -326,24 +356,45 @@ namespace CobblemonStorageTriage
                     EscapeCsv(Capitalize(r.Species)),
                     EscapeCsv(r.Form),
                     r.Level,
-                    EscapeCsv(Capitalize(r.Nature)),
-                    EscapeCsv(Capitalize(origNature)),
+                    EscapeCsv(Capitalize(r.Gender)),
+                    r.IsUnbreedable,
+                    EscapeCsv(Capitalize(r.FertilityStatus)),
                     EscapeCsv(r.Ability),
                     r.HasHiddenAbility,
                     r.Shiny,
                     r.IsAlpha,
+                    EscapeCsv(r.Size),
+                    EscapeCsv(r.SizeUnit),
+                    EscapeCsv(r.SizeModifiers),
+                    EscapeCsv(r.TeraType),
+                    EscapeCsv(r.HiddenPowerType),
+                    r.HasDynamaxFactor,
+                    EscapeCsv(r.DynamaxFactor),
                     r.HasGigantamaxFactor,
+                    r.HasHiddenAbility,
+                    EscapeCsv(r.PossibleSpeciesAbilities),
+                    r.HasSkin,
+                    EscapeCsv(r.SkinType),
+                    r.HasHeldItem,
+                    EscapeCsv(r.HeldItem),
+                    r.IsInPasture,
                     r.PerfectIvCount,
+                    r.trueIvs,
                     r.TotalIvSum,
+                    r.trueEvs,
                     r.TotalEvs,
                     EscapeCsv(r.CaughtBall),
                     EscapeCsv(r.EarnedMarks),
-                    r.Verdict,
+                    EscapeCsv(r.OriginalTrainer),
+                    EscapeCsv(r.Aspects),
+                    r.IsTradeable,
+                    EscapeCsv(r.Verdict),
                     EscapeCsv(r.Reason)
                 ));
-            }
 
-            File.WriteAllText(outputPath, sb.ToString(), Encoding.UTF8);
+    }
+
+    File.WriteAllText(outputPath, sb.ToString(), Encoding.UTF8);
         }
 
     }
