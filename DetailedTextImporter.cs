@@ -58,6 +58,9 @@ namespace CobblemonStorageTriage
                 if (line.StartsWith("UUID:"))
                 {
                     mon.Uuid = line["UUID:".Length..].Trim();
+                }else if(line.StartsWith("Pokedex:"))
+                {
+                    mon.dexNumber = line["Pokedex: #".Length..].Trim();
                 }
                 else if (line.StartsWith("Species:"))
                 {
@@ -135,6 +138,32 @@ namespace CobblemonStorageTriage
                             mon.SizeModifierList[i] = mon.SizeModifierList[i].Substring(1);
                         }                        
                     }
+                    
+                    for (int i = 0; i < mon.SizeModifierList.Count; i++)
+                    {
+                        string modifier_text = "";
+                        if (i==0)
+                        {
+                            modifier_text = mon.SizeModifierList[i];
+                            modifier_text = modifier_text.Replace("effective scale: ", "");
+                            modifier_text = modifier_text.Replace("x", "");
+                            mon.effective_scale = modifier_text;
+                        }else if (i == 1)
+                        {
+                            modifier_text = mon.SizeModifierList[i];
+                            modifier_text = modifier_text.Replace("scale modifier: ", "");
+                            modifier_text = modifier_text.Replace("x", "");
+                            mon.scale_modifier = modifier_text;
+                        }
+                        else if(i == 2)
+                        {
+                            modifier_text = mon.SizeModifierList[i];
+                            modifier_text = modifier_text.Replace("base scale: ", "");
+                            modifier_text = modifier_text.Replace("x", "");
+                            mon.base_scale = modifier_text;
+                        }
+                    }
+
                 }
                 else if (line.StartsWith("Tera Type:"))
                 {
@@ -216,6 +245,8 @@ namespace CobblemonStorageTriage
                     var evMatch = Regex.Match(line, @"\(Total:\s*(\d+)/");
                     if (evMatch.Success && int.TryParse(evMatch.Groups[1].Value, out int totalEvs))
                         mon.TotalEvs = totalEvs;
+
+                    ResolveEvs(mon);
                 }
                 else if (line.StartsWith("Effective IVs:"))
                 {
@@ -225,6 +256,7 @@ namespace CobblemonStorageTriage
                 {
                     mon.trueIvs = line["IVs:".Length..];
                     mon.BaseIvs = ParseStatSpread(line["Base IVs:".Length..]);
+                    ResolveIvs(mon);
                 }
                 else if (line.StartsWith("Aspects:"))
                 {
@@ -241,6 +273,59 @@ namespace CobblemonStorageTriage
             return mon;
         }
 
+        private static void ResolveIvs(CobblemonInstance mon)
+        {
+            var ivs = new List<int>();
+            //" IVs: 31 HP / 25 Atk / 31 Def / 31 SpA / 1 SpD / 10 Spe (Total: 129/186)"
+            var ivStringList = new List<string>();
+            ivStringList = mon.trueIvs.Split("/").ToList();
+            ivStringList.RemoveAt(6);
+
+            for (int i = 0; i < ivStringList.Count; i++)
+            {
+                var tempStringList = new List<string>();
+                tempStringList = ivStringList[i].Split(" ").ToList();
+                if (i == 0)
+                {
+                    ivs.Add(int.Parse(tempStringList[2]));
+                }
+                else
+                {
+                    ivs.Add(int.Parse(tempStringList[1]));
+                }
+            }
+
+            mon.hp_iv  = ivs[0];
+            mon.atk_iv = ivs[1];
+            mon.def_iv = ivs[2];
+            mon.spa_iv = ivs[3];
+            mon.spd_iv = ivs[4];
+            mon.spe_iv = ivs[5];
+        }
+
+        private static void ResolveEvs(CobblemonInstance mon)
+        {
+            var evs = new List<int>();
+            // Format: "EVs: 248 HP / 16 Atk / 246 Def / 0 SpA / 0 SpD / 0 Spe (Total: 510/510)"
+            var evStringList = new List<string>();
+            evStringList = mon.trueEvs.Split("/").ToList();
+            evStringList.RemoveAt(6);
+
+            for (int i = 0; i < evStringList.Count; i++)
+            {
+                var tempStringList = new List<string>();
+                tempStringList = evStringList[i].Split(" ").ToList();
+                evs.Add(int.Parse(tempStringList[1]));
+            }
+
+            mon.hp_ev = evs[0];
+            mon.atk_ev = evs[1];
+            mon.def_ev = evs[2];
+            mon.spa_ev = evs[3];
+            mon.spd_ev = evs[4];
+            mon.spe_ev = evs[5];
+        }
+
         private static CobblemonInstance resolveFertileStatus(CobblemonInstance mon)
         {
 
@@ -248,16 +333,43 @@ namespace CobblemonStorageTriage
             {
                 if (mon.Species.Equals("blastoise") && mon.SkinType.Equals("skin-digitalexpedition"))
                 {
-                    if (mon.TotalIvSum == 186)
+                    if (mon.PerfectIvCount == 6)
                     {
                         mon.IsUnbreedable = false;
                         mon.FertilityStatus = "Breedable";
                     }
+                    else
+                    {
+                        mon.IsUnbreedable = true;
+                        mon.FertilityStatus = "Unbreedable";
+                    }
+
+                    //Skin manaphy and phione are always unbreedable? i think so. it needs to be verified. if they aren't, this needs
+                    //to be implemented.
                 }
                 else
                 {
                     mon.IsUnbreedable = true;
                     mon.FertilityStatus = "Unbreedable";
+                }
+            }
+            else
+            {
+                if (TriageEngine.LegendarySpecies.Contains(mon.Species))
+                {
+                    if (mon.Species == "Phione" ||  mon.Species == "Manaphy")
+                    {
+                        mon.IsUnbreedable = false;
+                        mon.FertilityStatus = "Breedable";
+                    }
+                    mon.IsUnbreedable = true;
+                    mon.FertilityStatus = "Unbreedable";
+
+                    //EVERYTHING BELOW IS A MEASURE WHILE POKEMANIA DOES NOT RETURN BREED STATUS VIA LEAUM'S COBBLE EXPORTER PROPERLY
+                }else
+                {
+                    mon.IsUnbreedable = false;
+                    mon.FertilityStatus = "Breedable";
                 }
             }
 

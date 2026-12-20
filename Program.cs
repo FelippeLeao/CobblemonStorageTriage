@@ -50,7 +50,7 @@ namespace CobblemonStorageTriage
             }
 
             // 4. Run Triage & Export CSV
-            var (keep, review, release) = TriageEngine.TriagePokemon(allMons, maxSpeciesDuplicates: 1);
+            var (keep, review, release) = TriageEngine.TriagePokemon(allMons, maxSpeciesDuplicates: 6);
 
             Console.WriteLine("\n--- Triage Summary ---");
             Console.WriteLine($"Total Pokémon Analyzed: {allMons.Count}");
